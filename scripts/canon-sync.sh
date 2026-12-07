@@ -22,6 +22,8 @@ umask 077
 # ── Paths ───────────────────────────────────────────────────────────────
 SOURCE="/root/web-canon/canon"
 LIVE="/var/www/html/canon"
+LIVE_DOCTRINE="/var/www/html/arif/words/doctrine"
+LIVE_DOCTRINE_SPLIT="/var/www/html/words/doctrine"
 SITE="/root/arif-fazil.com/canon"
 REQUIRED_FILES=(
   "components.json"
@@ -96,7 +98,7 @@ fi
 if [ "$DRY_RUN" != "1" ]; then
   log "DRY RUN — validation passed. Set CANON_SYNC_LIVE=1 to sync."
   log "  diff source vs live:"
-  diff -rq "$SOURCE" "$LIVE" 2>/dev/null || true
+  diff -rq --exclude='*.bak*' "$SOURCE" "$LIVE" 2>/dev/null || true
   exit 0
 fi
 
@@ -106,29 +108,44 @@ BACKUP="${LIVE}.bak.${TS}"
 cp -a "$LIVE" "$BACKUP" 2>/dev/null || mkdir -p "$BACKUP"
 pass "backup: $BACKUP"
 
-# ── 6. Atomic rsync → /var/www/html/canon/ ──────────────────────────────
+# ── 6. Atomic rsync → /var/www/html/canon/ + /words/doctrine/ ───────────
 log "5. Rsync source → live"
-rsync -avz --delete "$SOURCE/" "$LIVE/"
+rsync -avz --delete --exclude='*.bak*' --chmod=F644,D755 "$SOURCE/" "$LIVE/"
 chown -R www-data:www-data "$LIVE"
 pass "rsync: source → $LIVE"
+
+for target_dir in "$LIVE_DOCTRINE" "$LIVE_DOCTRINE_SPLIT"; do
+  mkdir -p "$target_dir"
+  chmod 755 "$target_dir"
+  rsync -av --exclude='*.bak*' --include='*.yaml' --include='*.json' --include='*.md' --exclude='*' --chmod=F644 "$SOURCE/" "$target_dir/"
+  find "$target_dir" -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.json' -o -name '*.md' \) -exec chown www-data:www-data {} +
+  pass "rsync (additive): source → $target_dir"
+done
 
 # ── 7. Optional: sync to /root/arif-fazil.com/canon/ ────────────────────
 if [ "$SYNC_SITE" = "1" ]; then
   log "6. Rsync source → site repo"
   mkdir -p "$SITE"
-  rsync -avz --delete "$SOURCE/" "$SITE/"
+  rsync -avz --delete --exclude='*.bak*' "$SOURCE/" "$SITE/"
   pass "rsync: source → $SITE"
 fi
 
 # ── 8. Drift test ───────────────────────────────────────────────────────
 log "7. Drift test"
-DRIFT=$(diff -rq "$SOURCE" "$LIVE" 2>/dev/null)
+DRIFT=$(diff -rq --exclude='*.bak*' "$SOURCE" "$LIVE" 2>/dev/null || true)
 if [ -z "$DRIFT" ]; then
-  pass "drift: clean — source == live"
+  pass "drift: clean — source == live ($LIVE)"
 else
-  fail "drift: DIVERGED after sync"
+  fail "drift: DIVERGED after sync ($LIVE)"
   echo "$DRIFT"
 fi
+for rf in "${REQUIRED_FILES[@]}"; do
+  if cmp -s "$SOURCE/$rf" "$LIVE_DOCTRINE/$rf" && cmp -s "$SOURCE/$rf" "$LIVE_DOCTRINE_SPLIT/$rf"; then
+    pass "doctrine-sync: $rf"
+  else
+    fail "doctrine-sync: $rf MISSING or DIVERGED in $LIVE_DOCTRINE / $LIVE_DOCTRINE_SPLIT"
+  fi
+done
 
 # ── 9. Emit receipt to arifflow ─────────────────────────────────────────
 log "8. Emit arifflow receipt"
