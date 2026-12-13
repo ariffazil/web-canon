@@ -20,6 +20,8 @@ concepts/CONCEPT_AS.md
 concepts/CONCEPT_DOMAINS.md
 concepts/CONCEPT_SKILLS_B.md
 concepts/MCP_ARCHITECTURE.md
+concepts/THEORY_APEX.md
+concepts/THEORY_TPCP.md
 nine-signal/WATCHDOG.md
 skills/arifos/SKILL_SKILL_C.md
 skills/arifos/SKILL_TRACE.md
